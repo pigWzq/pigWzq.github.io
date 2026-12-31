@@ -242,14 +242,6 @@
       box-shadow: 0 12px 34px rgba(255, 126, 182, 0.38), inset 0 0 22px rgba(255, 220, 240, 0.28);
     }
 
-    .intro-bgm-note {
-      margin-top: 14px;
-      font-size: 12px;
-      color: rgba(255, 228, 242, 0.56);
-      letter-spacing: 1.2px;
-      animation: fadeFloatIn 1.95s ease both;
-    }
-
     /* ================= COUNTDOWN CAPTION ================= */
     #countdownCaption {
       position: fixed;
@@ -971,7 +963,10 @@
 </head>
 <body>
   <!-- Built-in Real Full-Length Royalty-Free Studio Music (CC BY 4.0: Kevin MacLeod - Heartwarming) -->
-  <audio id="bgmAudio" src="bgm.mp3" loop preload="auto"></audio>
+  <audio id="bgmAudio" loop preload="auto" playsinline webkit-playsinline x5-playsinline>
+    <source src="bgm.m4a" type="audio/mp4" />
+    <source src="bgm.mp3" type="audio/mpeg" />
+  </audio>
 
   <!-- Main 3D Starry Galaxy, Aurora, Countdown Fireworks, Sky Lanterns & Morphing Particle Sculptures -->
   <canvas id="galaxyCanvas" class="stage-layer"></canvas>
@@ -1050,7 +1045,6 @@
 
     <div class="intro-prompt" id="introPromptText">是否要收下这份2027新年礼物？</div>
     <button class="open-btn" id="openBtn"><span>✦</span> 轻触启封</button>
-    <div class="intro-bgm-note" id="introBgmNote">♪ 完整版伴奏：Heartwarming · 治愈温暖钢琴曲（免版权完整原声）</div>
   </div>
 
   <!-- Upgraded 2027 Fortune / Omamori Card -->
@@ -1401,9 +1395,8 @@
 
       /**
        * ============================================================
-       * 🎵 真实完整版背景音乐引擎（默认播放同目录免版权完整钢琴曲 bgm.mp3）
-       *    - 支持同目录 angel.mp3 自动优先覆盖 / 页面内自由导入本地 MP3
-       *    - 同时保留清脆星光音效（启封风铃、倒计时、烟花提示音）
+       * 🎵 真实完整版背景音乐引擎（优先加载轻量 825KB AAC bgm.m4a + bgm.mp3 兜底）
+       *    - 专为微信内置浏览器 & iOS/Android 移动端优化（WeixinJSBridgeReady + 同步手势解锁）
        * ============================================================
        */
       class RealMusicEngine {
@@ -1411,60 +1404,43 @@
           this.ctx = null;
           this.master = null;
           this.playing = false;
-          this.fadeTimer = null;
+          this.wantPlay = false;
 
           this.audioEl = document.getElementById("bgmAudio");
           this.audioEl.loop = true;
-          this.audioEl.volume = 0.78;
+          this.audioEl.volume = 1.0;
           this.trackLabel = "♪ Heartwarming · 温暖星河钢琴曲";
-          this.defaultSrc = "bgm.mp3";
 
-          // If user drops angel.mp3 in the same folder, auto-upgrade to it!
-          this.probeCustomOverride();
-        }
+          // Auto-resume as soon as audio finishes buffering if user already tapped play
+          const tryResume = () => {
+            if (this.wantPlay && state.musicOn && this.audioEl.paused) {
+              this.audioEl.play().catch(() => {});
+            }
+          };
+          this.audioEl.addEventListener("canplay", tryResume);
+          this.audioEl.addEventListener("canplaythrough", tryResume);
+          this.audioEl.addEventListener("playing", () => {
+            this.playing = true;
+            document.getElementById("musicBars").classList.remove("paused");
+          });
 
-        probeCustomOverride() {
-          const testAudio = new Audio();
-          testAudio.src = "angel.mp3";
-          testAudio.addEventListener("canplaythrough", () => {
-            this.audioEl.src = "angel.mp3";
-            this.trackLabel = "♪ Angel (自定义原声)";
-            this.updateMusicLabels();
-          }, { once: true });
-          testAudio.load();
-        }
+          // Official WeChat H5 audio unlock hook
+          const onWeixinReady = () => {
+            this.audioEl.load();
+            if (this.wantPlay && state.musicOn) {
+              this.audioEl.play().catch(() => {});
+            }
+          };
+          document.addEventListener("WeixinJSBridgeReady", onWeixinReady, false);
 
-        loadUserFile(file) {
-          const url = URL.createObjectURL(file);
-          this.audioEl.pause();
-          this.audioEl.src = url;
-          this.audioEl.currentTime = 0;
-          const cleanName = file.name.replace(/\.[^.]+$/, "").slice(0, 20);
-          this.trackLabel = `♪ ${cleanName}`;
-          this.updateMusicLabels();
-          if (state.musicOn) this.start();
-          showToast(`已切换完整原声：${cleanName} 🎵`);
-        }
-
-        switchToSynth() {
-          this.audioEl.pause();
-          this.audioEl.src = this.defaultSrc;
-          this.audioEl.currentTime = 0;
-          this.trackLabel = "♪ Heartwarming · 温暖星河钢琴曲";
-          this.updateMusicLabels();
-          if (state.musicOn) this.start();
-          showToast("已恢复默认完整钢琴曲 🎹");
-        }
-
-        updateMusicLabels() {
-          const pill = document.getElementById("musicPillText");
-          const introNote = document.getElementById("introBgmNote");
-          const status = document.getElementById("musicModeStatus");
-          if (pill) pill.textContent = this.trackLabel;
-          if (introNote) introNote.textContent = `${this.trackLabel}（完整版原声已就绪）`;
-          if (status) {
-            status.innerHTML = `当前：<strong>${this.trackLabel}</strong><br /><span style="opacity:0.68">免版权完整音频 (CC BY 4.0) · 也可导入你的本地 MP3</span>`;
-          }
+          // If audio was blocked on first tap, seamlessly start on the next tap anywhere
+          const unlockOnGesture = () => {
+            if (this.wantPlay && state.musicOn && this.audioEl.paused) {
+              this.audioEl.play().catch(() => {});
+            }
+          };
+          document.addEventListener("touchstart", unlockOnGesture, { passive: true });
+          document.addEventListener("click", unlockOnGesture, { passive: true });
         }
 
         ensureCtx() {
@@ -1473,14 +1449,14 @@
             if (!AC) return false;
             this.ctx = new AC();
             this.master = this.ctx.createGain();
-            this.master.gain.value = 0.16;
+            this.master.gain.value = 0.14;
             this.master.connect(this.ctx.destination);
           }
           if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
           return true;
         }
 
-        playBellTone(freq, gain = 0.16, duration = 1.2) {
+        playBellTone(freq, gain = 0.14, duration = 1.1) {
           if (!this.ctx || !freq) return;
           const now = this.ctx.currentTime;
           const o = this.ctx.createOscillator();
@@ -1499,7 +1475,7 @@
         playChime() {
           if (!state.musicOn || !this.ensureCtx()) return;
           [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-            setTimeout(() => this.playBellTone(f, 0.14, 1.3), idx * 70);
+            setTimeout(() => this.playBellTone(f, 0.12, 1.2), idx * 70);
           });
         }
 
@@ -1507,46 +1483,54 @@
           if (!state.musicOn || !this.ensureCtx()) return;
           if (isFinal) {
             [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-              setTimeout(() => this.playBellTone(f, 0.16, 1.6), i * 50);
+              setTimeout(() => this.playBellTone(f, 0.14, 1.5), i * 50);
             });
           } else {
-            this.playBellTone(880, 0.12, 0.6);
+            this.playBellTone(880, 0.1, 0.55);
           }
         }
 
         playSpark() {
           if (!state.musicOn || !this.ensureCtx()) return;
           const notes = [783.99, 880, 1046.5, 1174.66];
-          this.playBellTone(notes[Math.floor(Math.random() * notes.length)], 0.08, 0.7);
+          this.playBellTone(notes[Math.floor(Math.random() * notes.length)], 0.07, 0.65);
         }
 
         start() {
-          document.getElementById("musicBars").classList.remove("paused");
+          this.wantPlay = true;
           this.playing = true;
-          if (this.fadeTimer) { clearInterval(this.fadeTimer); this.fadeTimer = null; }
-          this.audioEl.volume = 0.08;
-          const p = this.audioEl.play();
-          if (p && p.catch) {
-            p.catch(() => {
-              showToast("轻触右上角音乐按钮开启背景音乐 🎵");
+          document.getElementById("musicBars").classList.remove("paused");
+          this.audioEl.muted = false;
+          this.audioEl.volume = 1.0;
+
+          const playNow = () => {
+            const p = this.audioEl.play();
+            if (p && p.catch) {
+              p.catch(() => {
+                // Retry once via WeixinJSBridge if running in WeChat
+                if (window.WeixinJSBridge) {
+                  window.WeixinJSBridge.invoke("getNetworkType", {}, () => {
+                    if (this.wantPlay && state.musicOn) this.audioEl.play().catch(() => {});
+                  });
+                }
+              });
+            }
+          };
+
+          playNow();
+          if (window.WeixinJSBridge) {
+            window.WeixinJSBridge.invoke("getNetworkType", {}, () => {
+              if (this.wantPlay && state.musicOn && this.audioEl.paused) {
+                this.audioEl.play().catch(() => {});
+              }
             });
           }
-          // Smooth cinematic fade-in to 0.82
-          this.fadeTimer = setInterval(() => {
-            if (!this.playing) { clearInterval(this.fadeTimer); this.fadeTimer = null; return; }
-            if (this.audioEl.volume < 0.8) {
-              this.audioEl.volume = Math.min(0.82, this.audioEl.volume + 0.06);
-            } else {
-              clearInterval(this.fadeTimer);
-              this.fadeTimer = null;
-            }
-          }, 80);
         }
 
         stop() {
+          this.wantPlay = false;
           this.playing = false;
           document.getElementById("musicBars").classList.add("paused");
-          if (this.fadeTimer) { clearInterval(this.fadeTimer); this.fadeTimer = null; }
           try { this.audioEl.pause(); } catch (e) {}
         }
       }
